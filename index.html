@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tempo Audio Sync v5.3</title>
+    <style>
+        :root { --bg-color: #1a1a1a; --panel-color: #2a2a2a; --accent-color: #87ff26; --text-color: #ffffff; --text-dim: #888888; }
+        body { font-family: -apple-system, sans-serif; background-color: var(--bg-color); color: var(--text-color); margin: 0; padding: 16px; display: flex; flex-direction: column; align-items: center; }
+        .app-container { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 16px; }
+        header { text-align: center; font-weight: bold; letter-spacing: 2px; font-size: 18px; padding: 10px 0; border-bottom: 2px solid var(--accent-color); color: var(--text-dim); }
+        
+        /* แก้ไขแอนิเมชันไม่ให้จังหวะเด้งกระตุกโครงสร้างอื่น */
+        .beat-container { display: flex; justify-content: space-around; padding: 20px 10px; background: var(--panel-color); border-radius: 12px; gap: 4px; box-sizing: border-box; }
+        .beat-dot { width: 50px; height: 50px; border-radius: 50%; background-color: #444; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold; color: #111; cursor: pointer; border: 2px solid transparent; box-sizing: border-box; }
+        .beat-dot.active-green { background-color: var(--accent-color); }
+        .beat-dot.state-mute { background-color: #222; color: #444; border: 2px dashed #444; }
+        /* ใช้แค่การเปลี่ยนสีและเรืองแสง ห้ามใช้ scale ขยายขนาดเพื่อกันหน้าจอเด้ง */
+        .beat-dot.flash { background-color: #ffffff; box-shadow: 0 0 15px #ffffff; color: #000; }
+        
+        .panel { background: var(--panel-color); border-radius: 12px; padding: 16px; }
+        .bpm-display { font-size: 72px; text-align: center; display: flex; align-items: center; justify-content: center; gap: 15px; }
+        .bpm-input { width: 130px; background: none; border: none; color: var(--text-color); font-size: 72px; text-align: center; outline: none; }
+        .bpm-btn { background: none; border: none; color: var(--text-color); font-size: 45px; cursor: pointer; }
+        .file-input-wrapper { background: #3a3a3a; padding: 12px; border-radius: 8px; text-align: center; position: relative; border: 1px dashed var(--text-dim); margin-top: 5px; }
+        .file-input-wrapper input { position: absolute; left: 0; top: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+        
+        /* ปุ่มคุมเพลงแบบจัดกลุ่ม */
+        .music-dashboard { display: flex; flex-direction: column; gap: 8px; margin-top: 5px; }
+        .music-btn-group { display: flex; justify-content: space-between; gap: 4px; }
+        .music-btn { background: #444; border: none; color: white; padding: 8px 10px; border-radius: 6px; font-size: 11px; cursor: pointer; flex: 1; text-align: center; font-weight: bold; }
+        .music-btn.active { background: #3498db; }
+        .music-btn.action { background: #555; }
+
+        .play-btn { width: 80px; height: 80px; border-radius: 50%; background: #3a3a3a; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .play-btn.playing { background: var(--accent-color); }
+        .play-btn svg { width: 40px; height: 40px; fill: white; }
+        .play-btn.playing svg { fill: #111; }
+        .save-btn { background: var(--accent-color); color: #111; border: none; padding: 12px; border-radius: 8px; width: 100%; font-weight: bold; margin-top: 10px; }
+        .preset-item { background: #3a3a3a; padding: 12px; border-radius: 8px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; border-left: 5px solid var(--accent-color); }
+        .edit-btn { background: #3498db; border: none; color: white; padding: 8px 12px; border-radius: 4px; }
+        .delete-btn { background: #ff4444; border: none; color: white; padding: 8px 12px; border-radius: 4px; margin-left: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <header>TEMPO AUDIO SYNC v5.3</header>
+
+    <div class="beat-container" id="beatContainer"></div>
+
+    <div class="panel">
+        <div class="bpm-display">
+            <button class="bpm-btn" onclick="adjustBPM(-1)">-</button>
+            <input type="number" class="bpm-input" id="bpmInp" value="120" onchange="manualBPMChange(this.value)">
+            <button class="bpm-btn" onclick="adjustBPM(1)">+</button>
+        </div>
+        <div style="display: flex; justify-content: space-around; gap: 8px;">
+            <select id="timeSigSelect" style="background:#3a3a3a; color:white; padding:10px; border-radius:6px;" onchange="initBeats()">
+                <option value="4/4">4/4</option><option value="3/4">3/4</option><option value="6/8">6/8</option><option value="9/8">9/8</option>
+            </select>
+            <select id="subdivSelect" style="background:#3a3a3a; color:white; padding:10px; border-radius:6px;" onchange="stopAll()">
+                <option value="1">⏱️ x1</option><option value="2">🎵 x2</option><option value="4">🎶 x4</option>
+            </select>
+            <button style="background:#3a3a3a; color:white; padding:10px; border-radius:6px;" onclick="triggerTap()">TAP</button>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div id="fileNameDisplay" style="font-size: 13px; color: var(--text-dim); margin-bottom: 6px;">AUDIO CONTROLLER</div>
+        
+        <div class="music-dashboard">
+            <div class="music-btn-group">
+                <button id="btnToggleMusic" class="music-btn" onclick="toggleMusicOnly()">▶️ เล่นเพลง</button>
+                <button class="music-btn action" onclick="restartMusic()">⏮️ เริ่มใหม่</button>
+                <button class="music-btn action" onclick="skipMusic(-15)">⏪ ย้อน 15 วิ</button>
+                <button class="music-btn action" onclick="skipMusic(15)">⏩ ไปหน้า 15 วิ</button>
+            </div>
+        </div>
+
+        <div class="file-input-wrapper" style="margin-top: 10px;">
+            <span id="fileStatus">📂 แตะเพื่อเลือกไฟล์เพลง</span>
+            <input type="file" id="audioFile" accept="audio/*,video/*" onchange="handleFile(event)">
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
+            <div style="display:flex; justify-content:space-between; font-size:12px;"><span>เพลง</span><input type="range" id="musicVol" min="0" max="1" step="0.1" value="0.7" style="width:75%;"></div>
+            <div style="display:flex; justify-content:space-between; font-size:12px;"><span>จังหวะ</span><input type="range" id="clickVol" min="0" max="1" step="0.1" value="0.8" style="width:75%;"></div>
+        </div>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div style="font-size:18px;">Beat: <span id="currentBeatText" style="color:var(--accent-color); font-weight:bold;">-</span></div>
+        <button class="play-btn" id="playBtn" onclick="togglePlay()">
+            <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+    </div>
+
+    <div class="panel">
+        <input type="text" id="presetName" placeholder="ชื่อเพลงสำหรับเซฟ" style="width:94%; padding:10px; border-radius:6px; background:#3a3a3a; color:white; border:none; margin-bottom:10px;">
+        <button class="save-btn" onclick="savePreset()">💾 บันทึกค่า Preset</button>
+        <div id="presetList"></div>
+    </div>
+</div>
+
+<audio id="bgMusic"></audio>
+
+<script>
+    const STATES = ['^', '>', '', '●'];
+    let beatStates = ['^', '', '', ''];
+    let bpm = 120;
+    let isPlaying = false;
+    let currentBeat = 0;
+    let metronomeInterval = null;
+    let tapTimes = [];
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const bgMusic = document.getElementById('bgMusic');
+    const musicVol = document.getElementById('musicVol');
+    const clickVol = document.getElementById('clickVol');
+
+    musicVol.oninput = () => { bgMusic.volume = musicVol.value; };
+    bgMusic.onended = () => { updateMusicBtnUI(); };
+
+    function initBeats() {
+        stopAll();
+        const timeSig = document.getElementById('timeSigSelect').value;
+        const count = parseInt(timeSig.split('/')[0]);
+        beatStates = Array(count).fill('');
+        beatStates[0] = '^'; 
+        renderBeats();
+    }
+
+    function renderBeats() {
+        const container = document.getElementById('beatContainer');
+        container.innerHTML = '';
+        beatStates.forEach((state, i) => {
+            const dot = document.createElement('div');
+            dot.className = state === '●' ? 'beat-dot state-mute' : 'beat-dot active-green';
+            dot.id = `dot-${i}`;
+            dot.innerText = state;
+            dot.onclick = () => {
+                let curIdx = STATES.indexOf(beatStates[i]);
+                beatStates[i] = STATES[(curIdx + 1) % STATES.length];
+                renderBeats();
+            };
+            container.appendChild(dot);
+        });
+    }
+
+    function stopAll() {
+        isPlaying = false;
+        document.getElementById('playBtn').className = 'play-btn';
+        document.getElementById('playIcon').innerHTML = '<path d="M8 5v14l11-7z"/>';
+        clearInterval(metronomeInterval);
+        bgMusic.pause();
+        currentBeat = 0;
+        document.getElementById('currentBeatText').innerText = '-';
+        document.querySelectorAll('.beat-dot').forEach(d => d.classList.remove('flash'));
+        updateMusicBtnUI();
+    }
+
+    function adjustBPM(val) {
+        bpm = Math.max(30, Math.min(300, bpm + val));
+        document.getElementById('bpmInp').value = bpm;
+        if(isPlaying) {
+            clearInterval(metronomeInterval);
+            startMetronome();
+        }
+    }
+
+    function manualBPMChange(val) {
+        bpm = Math.max(30, Math.min(300, parseInt(val) || 120));
+        document.getElementById('bpmInp').value = bpm;
+        if(isPlaying) {
+            clearInterval(metronomeInterval);
+            startMetronome();
+        }
+    }
+
+    function triggerTap() {
+        const now = Date.now();
+        tapTimes.push(now);
+        if (tapTimes.length > 4) tapTimes.shift();
+        if (tapTimes.length > 1) {
+            let intervals = [];
+            for (let i = 1; i < tapTimes.length; i++) intervals.push(tapTimes[i] - tapTimes[i-1]);
+            bpm = Math.round(60000 / (intervals.reduce((a,b) => a+b) / intervals.length));
+            document.getElementById('bpmInp').value = bpm;
+            
+            // รีเซ็ตจังหวะตกบีท 1 ให้อยู่ตรงจุดที่กด TAP ทันทีเพื่อความยืดหยุ่นกลางเพลง
+            currentBeat = 0;
+            if(isPlaying) {
+                clearInterval(metronomeInterval);
+                startMetronome();
+            }
+        }
+    }
+
+    function handleFile(e) {
+        const file = e.target.files[0];
+        if(file) {
+            document.getElementById('fileStatus').innerText = "✅ " + file.name;
+            bgMusic.src = URL.createObjectURL(file);
+            updateMusicBtnUI();
+        }
+    }
+
+    function playClickSound(type) {
+        if (type === '●') return;
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.frequency.setValueAtTime(type === '^' ? 1200 : (type === '>' ? 850 : 550), audioCtx.currentTime);
+        gain.gain.setValueAtTime(clickVol.value, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.05);
+    }
+
+    // เล่น/หยุดหลักแบบ Sync (เริ่มที่ 00:00)
+    function togglePlay() {
+        if(isPlaying) {
+            stopAll();
+        } else {
+            isPlaying = true;
+            document.getElementById('playBtn').className = 'play-btn playing';
+            document.getElementById('playIcon').innerHTML = '<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>';
+            
+            if(bgMusic.src && bgMusic.src !== "" && !bgMusic.src.includes(window.location.host + "/")) {
+                bgMusic.currentTime = 0;
+                bgMusic.play().catch(e => console.log("Audio block"));
+            }
+            
+            currentBeat = 0;
+            startMetronome();
+            updateMusicBtnUI();
+        }
+    }
+
+    // ฟังก์ชันคุมเพลงแยกอิสระ
+    function toggleMusicOnly() {
+        if(!bgMusic.src || bgMusic.src === "") return alert("กรุณาเลือกไฟล์เพลงก่อนครับ");
+        if(bgMusic.paused) bgMusic.play(); else bgMusic.pause();
+        updateMusicBtnUI();
+    }
+
+    function restartMusic() {
+        if(!bgMusic.src || bgMusic.src === "") return;
+        bgMusic.currentTime = 0;
+        // ถ้าเมโทรนอมเล่นอยู่ ให้บังคับนับ 1 ใหม่พร้อมเพลงทันทีเพื่อความแม่นยำ
+        if(isPlaying) {
+            currentBeat = 0;
+            clearInterval(metronomeInterval);
+            startMetronome();
+        }
+        if(bgMusic.paused) bgMusic.play();
+        updateMusicBtnUI();
+    }
+
+    function skipMusic(seconds) {
+        if(!bgMusic.src || bgMusic.src === "") return;
+        bgMusic.currentTime = Math.max(0, Math.min(bgMusic.duration || 0, bgMusic.currentTime + seconds));
+    }
+
+    function updateMusicBtnUI() {
+        const btn = document.getElementById('btnToggleMusic');
+        if(!bgMusic.paused && bgMusic.src !== "") {
+            btn.innerText = "⏸️ หยุดเพลง";
+            btn.classList.add('active');
+        } else {
+            btn.innerText = "▶️ เล่นเพลง";
+            btn.classList.remove('active');
+        }
+    }
+
+    function startMetronome() {
+        const timeSig = document.getElementById('timeSigSelect').value;
+        const totalBeats = parseInt(timeSig.split('/')[0]);
+        const subdiv = parseInt(document.getElementById('subdivSelect').value);
+        const intervalMs = (timeSig.endsWith('/8') ? (60000 / bpm / 3) : (60000 / bpm)) / subdiv;
+
+        metronomeInterval = setInterval(() => {
+            document.querySelectorAll('.beat-dot').forEach(d => d.classList.remove('flash'));
+            let mainBeatIdx = Math.floor(currentBeat / subdiv) % totalBeats;
+            if (currentBeat % subdiv === 0) {
+                playClickSound(beatStates[mainBeatIdx]);
+                const activeDot = document.getElementById(`dot-${mainBeatIdx}`);
+                if(activeDot) activeDot.classList.add('flash');
+                document.getElementById('currentBeatText').innerText = (mainBeatIdx + 1);
+            } else {
+                playClickSound('');
+            }
+            currentBeat++;
+        }, intervalMs);
+    }
+
+    function savePreset() {
+        const name = document.getElementById('presetName').value.trim();
+        if(!name) return alert('กรุณาตั้งชื่อเพลง');
+        const preset = { name, bpm, timeSig: document.getElementById('timeSigSelect').value, subdiv: document.getElementById('subdivSelect').value, beatStates: [...beatStates] };
+        let presets = JSON.parse(localStorage.getItem('tempo_v53') || '[]');
+        const idx = presets.findIndex(p => p.name === name);
+        if(idx !== -1) presets[idx] = preset; else presets.push(preset);
+        localStorage.setItem('tempo_v53', JSON.stringify(presets));
+        loadPresets();
+        alert('บันทึกสำเร็จ!');
+    }
+
+    function loadPresets() {
+        const list = document.getElementById('presetList');
+        list.innerHTML = '';
+        let presets = JSON.parse(localStorage.getItem('tempo_v53') || '[]');
+        presets.forEach((p, idx) => {
+            const item = document.createElement('div');
+            item.className = 'preset-item';
+            item.innerHTML = `<div><strong>${p.name}</strong><br><small>${p.bpm} BPM | ${p.timeSig}</small></div>
+                <div class="action-btns"><button class="edit-btn" onclick="applyPreset(${idx})">ใช้</button><button class="delete-btn" onclick="deletePreset(${idx})">ลบ</button></div>`;
+            list.appendChild(item);
+        });
+    }
+
+    function applyPreset(idx) {
+        stopAll();
+        let presets = JSON.parse(localStorage.getItem('tempo_v53') || '[]');
+        let p = presets[idx];
+        bpm = p.bpm; document.getElementById('bpmInp').value = bpm;
+        document.getElementById('timeSigSelect').value = p.timeSig;
+        document.getElementById('subdivSelect').value = p.subdiv;
+        document.getElementById('presetName').value = p.name;
+        beatStates = [...p.beatStates];
+        renderBeats();
+        bgMusic.src = ""; document.getElementById('fileStatus').innerText = "📂 เลือกไฟล์สำหรับ " + p.name;
+        updateMusicBtnUI();
+    }
+
+    function deletePreset(idx) {
+        let presets = JSON.parse(localStorage.getItem('tempo_v53') || '[]');
+        presets.splice(idx, 1);
+        localStorage.setItem('tempo_v53', JSON.stringify(presets));
+        loadPresets();
+    }
+
+    initBeats(); loadPresets();
+</script>
+</body>
+</html>
